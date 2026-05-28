@@ -1,29 +1,77 @@
 # marco-runtime
 
-An opinionated agent runtime built on [marco-agent](https://github.com/pyrotank41/marco-agent). The third layer of the marco family:
+The runtime layer that turns a model-and-tools loop into an agent with a
+persistent computer, a file workspace, a layered system prompt, skills, and
+subagents. The third layer of the marco family:
 
 ```
-marco-harness   ← provider layer (Anthropic, OpenAI-compat)
-marco-agent     ← composable agent wrapper (model + tools + budget + history)
+marco-harness   ← provider layer (Anthropic, OpenAI-compatible)
+marco-agent     ← composable agent: model + tools + budget + history loop
 marco-runtime   ← agent runtime: workspace, skills, persistent sandbox,
-                  system prompt assembly, streaming HTTP handler
+                  system-prompt assembly, subagents
 ```
 
 MIT licensed.
 
+## The gap it fills
+
+Most agent libraries hand you a loop: a model, some tools, a budget, a
+message history. That gets you a chatbot that can call functions. It does
+*not* get you the thing that makes Claude Code feel like an environment — a
+shell that remembers what you installed last week, a project file the agent
+reads before it acts, reusable instruction blocks it loads on demand, a
+guardrail that stops it from looping forever.
+
+That scaffolding is usually written once, by hand, welded to one product.
+marco-runtime is that scaffolding extracted into a library: opinionated where
+opinions help (it ships a real system prompt with conventions), pluggable
+everywhere it touches the outside world (sandbox, persistence, search, and the
+model provider are all interfaces you implement).
+
 ## What it gives you
 
-- **Workspace tools** — `read_file`, `write_file`, `list_dir`, `delete_file` over a pluggable `StorageAdapter`
-- **Skills system** — directory-form (`skills/<name>/SKILL.md` plus supporting files) or flat-form (`skills/<name>.md`); `list_skills` + `load_skill` tools
-- **Persistent sandbox** — `exec` shell tool over a pluggable sandbox provider; a Docker reference provider ships in the box (`createDockerSandboxProvider`). Installed packages and downloaded binaries persist across turns and conversations via the container's writable layer. Cloud providers (e.g. Fly.io Machines) plug in behind the same interface
-- **System prompt assembly** — generic conventions prompt + your domain prompt + AGENTS.md + memory index + skill catalog, layered automatically
-- **Pluggable adapters** — storage, persistence, and sandbox each go through interfaces; consumers wire the concrete impls
+- **A persistent sandbox** — the `exec` tool runs shell commands in a Linux
+  container keyed per workspace, not per conversation. Installed packages
+  (in the container's writable layer) and files written to the `/workspace`
+  volume survive across turns and across conversations. The agent's
+  environment behaves like a laptop that accumulates state, not a fresh VM
+  every request.
+- **Workspace file tools** — `read_file`, `write_file`, `list_dir`,
+  `delete_file` over the sandbox volume. `/workspace` is the agent's mutable
+  home; `/.marco/` holds read-only identity files versioned with the agent.
+- **A layered system prompt** — `buildSystemPrompt` assembles four layers,
+  general to specific: the runtime harness prompt → the agent's published
+  behavior fragment → the workspace's `CLAUDE.md`/`AGENTS.md` (end-user
+  editable) → the memory index and skill catalog. Later layers override
+  earlier ones. The harness layer is overridable wholesale if you need it.
+- **A skills system** — reusable instruction blocks as `skills/<name>/SKILL.md`
+  (directory form, with supporting files the agent can read or execute) or
+  `skills/<name>.md` (flat form). `list_skills` advertises names; `load_skill`
+  pulls a body on demand, so the catalog scales without bloating the prompt.
+- **Subagents** — when the workspace defines `agents/<name>/AGENT.md`, the
+  agent gets a `task(name, prompt)` tool that spawns a child with its own
+  context window and the inherited tool surface. For deep reviews, long
+  research, focused refactors.
+- **Optional web search** — wire a `SearchProvider` and the agent gains
+  `web_search` and `fetch_url`. Omit it and those tools never enter the
+  catalog. A Tavily provider ships; the interface fits Brave, Serper, Jina,
+  SearXNG.
+- **Memory conventions and behavioral guardrails** — the runtime prompt teaches
+  a durable-memory model (`memory/MEMORY.md` index + on-demand entries),
+  stop-loss after repeated failures, and confirm-before-destructive-ops rules,
+  so every agent starts with sane defaults instead of a blank slate.
 
 ## What it doesn't do
 
-- No product-specific knowledge (no captures, no library, no UI)
-- No second-brain conventions (those live in the consumer's `domainSystemPrompt`)
-- No HTTP server (consumers mount the agent however they like — Next.js route, Express, anything)
+- **No conversation persistence loop.** It hands you a `PersistenceAdapter`
+  interface and the assembled state; you decide where turns get written
+  (Postgres, JSONL, in-memory for evals) and when (streamed, on disconnect,
+  one-shot). Persistence shape varies too much to bake in.
+- **No HTTP server.** `createAgent` returns a configured agent; mount it in a
+  Next.js route, Express, a queue worker, a CLI — whatever you run.
+- **No product knowledge.** It doesn't know your domain. Product behavior lives
+  in the agent's prompt fragment and the workspace's instructions file, which
+  you supply.
 
 ## Use it
 
@@ -35,25 +83,30 @@ import {
 } from 'marco-runtime';
 
 // Docker reference provider — runs sandboxes as local containers.
-// Swap in a cloud provider behind the same interface for production.
+// Defaults to debian:bookworm-slim; point `image` at the bundled
+// sandbox-image/ build (python3, node, git, jq, build-essential, …) or any
+// image you maintain. Swap in a cloud provider behind the same interface
+// for production.
 const sandbox = createDockerSandboxProvider();
 
-const { agent } = await createAgent({
+const { agent, systemPrompt, tools } = await createAgent({
   agent: {
-    id: 'my-agent',
-    domainSystemPrompt: `You are a research assistant for ...`,
-    defaultModelId: 'deepseek-v4-pro',
+    id: 'research-assistant',
+    displayName: 'Ada',
+    workspaceInstructionsFilename: 'AGENTS.md',
+    workspaceInstructionsSeed: 'You are a research assistant for ...',
+    publishedSystemPromptFragment: '',
+    defaultModelId: 'deepseek/deepseek-v4-pro',
     budget: { maxModelCallsPerTurn: 20, maxCostUsdPerTurn: 0.5 },
   },
   context: {
-    agentId: 'my-agent',
+    agentId: 'research-assistant',
     userId: 'user-uuid',
     workspaceId: 'workspace-uuid',
     conversationId: null,
     modelId: 'deepseek/deepseek-v4-pro',
     source: 'web',
   },
-  storage: myStorageAdapter,
   sandbox,
   modelProvider: new OpenAICompatibleProvider({
     apiKey: process.env.OPENROUTER_API_KEY!,
@@ -63,25 +116,67 @@ const { agent } = await createAgent({
 });
 
 for await (const event of agent.stream(prompt)) {
-  // route events to your transport (SSE, websocket, etc.)
+  // route token / tool-call / done events to your transport (SSE, ws, …)
 }
 ```
 
-## Architecture notes
+`createAgent` materializes the sandbox, seeds a fresh workspace on first boot
+(idempotent), loads the workspace's instructions + memory index + skill names,
+assembles the system prompt, and wires the tool surface — then hands back the
+agent plus the assembled prompt and tool list so you can log or inspect them.
 
-- **Sandbox keying is per `(userId, agentId)`**, not per-conversation. Conversations within the same agent share a Fly Machine. Installs persist. The agent's environment behaves like a laptop — one place, accumulating state.
-- **No conversation persistence baked in.** Persistence is a `PersistenceAdapter` interface; the consumer wires Supabase / Postgres / in-memory / whatever fits.
-- **Tool surface is filterable** via `AgentDefinition.toolFilter`. One-shot or single-purpose agents declare a small allow-list.
+## The agent's environment
+
+The runtime prompt describes a workspace the agent is expected to use:
+
+```
+workspace-root/
+  CLAUDE.md | AGENTS.md   ← project instructions, auto-loaded into the prompt
+  memory/
+    MEMORY.md             ← index, auto-loaded; entries load on demand
+    user-….md
+  skills/
+    review-pr/SKILL.md    ← directory-form skill (+ optional scripts/, docs)
+    ship.md               ← flat-form skill
+  agents/
+    research/AGENT.md     ← subagent definition, loaded when task() is called
+  drafts/  plans/  scratch/
+```
+
+## Bring your own
+
+Every edge that touches the outside world is an interface:
+
+- **Sandbox** — `Sandbox & AgentImage & AgentWorkspace`, three role-shaped
+  contracts (lifecycle, image/secrets hydration, workspace CRUD + exec). The
+  bundled `createDockerSandboxProvider` satisfies all three; a cloud provider
+  (Fly Machines, Firecracker, …) implements the same surface.
+- **Persistence** — `PersistenceAdapter` for conversation archival (a live-state
+  row plus an append-only message archive). Opaque to the runtime.
+- **Search** — `SearchProvider` (`search` + `fetch`). Tavily impl included.
+- **Model provider** — `AnthropicProvider` and `OpenAICompatibleProvider` are
+  re-exported from marco-agent; bring any provider implementing its interface.
+
+`toolFromZod`, `z`, `fromMcpServer`, pricing helpers, and the core agent types
+are re-exported from marco-agent so a consumer rarely needs a second import.
+Per-turn hooks (`onToolCall`, `onSubagentRun`), an `AbortSignal` for
+mid-stream cancellation, a `toolFilter` allow-list for single-purpose agents,
+and a custom `pricing` function are all on `createAgent`.
 
 ## Develop
 
 ```sh
 npm install
-npm run build      # tsc → dist/
-npm test           # unit suite (vitest)
-npm run test:docker  # Docker reference-provider contract suite (needs a Docker daemon)
+npm run build         # tsc → dist/
+npm test              # unit suite (vitest)
+npm run test:docker   # Docker reference-provider contract suite (needs Docker)
 ```
 
 ## Status
 
-Pre-release (0.x). API may shift before 1.0.
+Pre-release (0.x) — the API may shift before 1.0. Extracted from a production
+second-brain agent that runs on it daily.
+
+Built on [marco-agent](https://www.npmjs.com/package/marco-agent) and
+[marco-harness](https://www.npmjs.com/package/marco-harness). Issues and PRs
+welcome.
