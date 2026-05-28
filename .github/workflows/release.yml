@@ -1,0 +1,35 @@
+name: release
+
+# Publish-on-tag via npm Trusted Publishing (OIDC).
+# One-time setup (Karan, after the first manual `npm publish`):
+#   1. `npm publish` by hand once to create the package.
+#   2. On npmjs.com → the marco-runtime package → Settings → Trusted Publisher,
+#      add: GitHub repo `pyrotank41/marco-runtime`, workflow `release.yml`.
+# After that, pushing a `v*` tag (cut by `changeset version` + commit) runs this
+# workflow, which authenticates via OIDC (no NPM_TOKEN) and publishes with provenance.
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+  id-token: write # required for OIDC trusted publishing + provenance
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: "https://registry.npmjs.org"
+      # Trusted publishing (OIDC) needs npm >= 11.5.1; node 22 ships an older npm.
+      - run: npm install -g npm@latest
+      - run: npm ci
+      - run: npm run build
+      - run: npm run test
+      # No NODE_AUTH_TOKEN: OIDC + the npmjs Trusted Publisher config authenticate
+      # this run and attach provenance automatically (publishConfig.provenance:true).
+      - run: npm publish

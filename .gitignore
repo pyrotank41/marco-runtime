@@ -1,0 +1,11 @@
+node_modules/
+dist/
+*.tsbuildinfo
+
+# Private notes / handoffs — never published
+.private/
+
+# Editor / OS
+.DS_Store
+.idea/
+.vscode/

@@ -1,0 +1,70 @@
+{
+  "name": "marco-runtime",
+  "version": "0.1.0",
+  "description": "An opinionated agent runtime built on marco-agent. Sandboxed code execution, workspace context, skills system, conversation persistence, and a streaming HTTP handler — pluggable, product-agnostic. The third layer of the marco family: harness → agent → runtime.",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./docker": {
+      "types": "./dist/sandbox/docker.d.ts",
+      "import": "./dist/sandbox/docker.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:docker": "vitest run --config test/sandbox/vitest.docker.config.ts",
+    "sandbox:build-local": "docker build -t marco-runtime-sandbox:local ./sandbox-image",
+    "changeset": "changeset",
+    "version": "changeset version",
+    "release": "npm run build && changeset publish"
+  },
+  "dependencies": {
+    "marco-agent": "^0.3.0",
+    "marco-harness": "^0.4.0",
+    "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "@changesets/cli": "^2.27.0",
+    "@types/node": "^22.10.0",
+    "playwright": "^1.59.1",
+    "tsx": "^4.19.0",
+    "typescript": "^5.7.0",
+    "vitest": "^2.1.0"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "license": "MIT",
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/pyrotank41/marco-runtime.git"
+  },
+  "keywords": [
+    "ai",
+    "agent",
+    "agent-runtime",
+    "marco",
+    "sandbox",
+    "claude",
+    "anthropic",
+    "deepseek",
+    "tools"
+  ]
+}
