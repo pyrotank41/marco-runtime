@@ -1,35 +1,53 @@
 name: release
 
 # Publish-on-tag via npm Trusted Publishing (OIDC).
-# One-time setup (Karan, after the first manual `npm publish`):
-#   1. `npm publish` by hand once to create the package.
-#   2. On npmjs.com → the marco-runtime package → Settings → Trusted Publisher,
-#      add: GitHub repo `pyrotank41/marco-runtime`, workflow `release.yml`.
-# After that, pushing a `v*` tag (cut by `changeset version` + commit) runs this
-# workflow, which authenticates via OIDC (no NPM_TOKEN) and publishes with provenance.
+# One-time setup (after the first manual `npm publish` creates the package):
+#   On npmjs.com → the marco-runtime package → Settings → Trusted Publisher,
+#   add: GitHub repo `pyrotank41/marco-runtime`, workflow `release.yml`.
+# After that, pushing a `v*` tag (cut by `changeset version` + commit) runs
+# this workflow, which authenticates via OIDC (no NPM_TOKEN) and publishes
+# with provenance (`--provenance`).
 on:
   push:
     tags:
       - "v*"
 
-permissions:
-  contents: read
-  id-token: write # required for OIDC trusted publishing + provenance
-
 jobs:
   publish:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write # for the GitHub Release step
+      id-token: write # for npm OIDC trusted publishing + provenance
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          # Node 24 ships npm 11+, required for the trusted-publisher OIDC
+          # token exchange. Node 22 ships npm 10 (no OIDC exchange — the
+          # publish PUT 404s with a misleading "not in this registry"), and
+          # self-upgrading npm in-place corrupts the install, so bumping Node
+          # is the clean fix.
+          node-version: "24"
+          cache: npm
           registry-url: "https://registry.npmjs.org"
-      # Trusted publishing (OIDC) needs npm >= 11.5.1; node 22 ships an older npm.
-      - run: npm install -g npm@latest
       - run: npm ci
+      - run: npm run typecheck
       - run: npm run build
-      - run: npm run test
-      # No NODE_AUTH_TOKEN: OIDC + the npmjs Trusted Publisher config authenticate
-      # this run and attach provenance automatically (publishConfig.provenance:true).
-      - run: npm publish
+      - run: npm test
+      - name: Verify tag matches package.json version
+        run: |
+          TAG_VERSION="${GITHUB_REF_NAME#v}"
+          PKG_VERSION=$(node -p "require('./package.json').version")
+          if [ "$TAG_VERSION" != "$PKG_VERSION" ]; then
+            echo "Tag $GITHUB_REF_NAME does not match package.json version $PKG_VERSION" >&2
+            exit 1
+          fi
+      # OIDC + the npmjs Trusted Publisher config authenticate this run (no
+      # NODE_AUTH_TOKEN) and attach provenance via --provenance.
+      - name: Publish to npmjs.com
+        run: npm publish --provenance --access public
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          generate_release_notes: true
