@@ -301,6 +301,17 @@ export type RuntimeContext = {
   conversationId: string | null;
   modelId: string;
   source: string;
+  /**
+   * Optional per-turn volatile context, e.g. `Current time: ...`. Shown to
+   * the model on every model call of this turn (tool-loop steps included),
+   * byte-identical within the turn, placed AFTER the system prompt and the
+   * conversation history so it never invalidates the provider prefix cache.
+   * Never persisted: it is not in the returned messages, so it is not
+   * replayed into later turns. Sent as a trailing `user` message wrapped in
+   * `<turn-context>` tags (works for Anthropic and OpenAI-compatible
+   * providers alike). Absent or empty = requests are unchanged.
+   */
+  turnContext?: string;
 };
 
 // ─────────────────────────────────────────────────────────────────────────

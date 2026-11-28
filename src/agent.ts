@@ -51,6 +51,7 @@ import { createSearchTools } from "./tools/search.js";
 import { createTaskTool, listSubagents } from "./tools/task.js";
 import { seedWorkspaceIfNeeded } from "./workspace/seed.js";
 import { hydrateMarcoDir } from "./workspace/marco.js";
+import { withTurnContext } from "./turn-context.js";
 
 export type CreateAgentOptions = {
   /** Agent definition the consumer registered. */
@@ -225,7 +226,7 @@ export async function createAgent(opts: CreateAgentOptions): Promise<CreatedAgen
     : filtered;
 
   const agentOptions: MarcoAgentOptions = {
-    provider: modelProvider,
+    provider: context.turnContext ? withTurnContext(modelProvider, context.turnContext) : modelProvider,
     model,
     maxTokens: maxTokens ?? 4096,
     systemPrompt,

@@ -163,6 +163,24 @@ Per-turn hooks (`onToolCall`, `onSubagentRun`), an `AbortSignal` for
 mid-stream cancellation, a `toolFilter` allow-list for single-purpose agents,
 and a custom `pricing` function are all on `createAgent`.
 
+### Per-turn volatile context
+
+Anything that changes every turn (the current time, say) must not go in
+`publishedSystemPromptFragment`: it sits before the workspace instructions,
+memory index and history, so changing it invalidates the provider's prefix
+cache for everything after it. Pass it as `context.turnContext` instead:
+
+```ts
+context: { /* ... */, turnContext: 'Current time: Friday, 2026-11-27 09:00 UTC.' }
+```
+
+The runtime appends it as a final `user` message (wrapped in
+`<turn-context>` tags) on every model call of that turn, tool-loop steps
+included, identical byte for byte. It is added at send time only: it never
+appears in the messages `ask()`/`stream()` return, so it is never persisted or
+replayed. It works the same for Anthropic and OpenAI-compatible providers
+(OpenAI, OpenRouter, DeepSeek). Unset or empty means requests are unchanged.
+
 ## Develop
 
 ```sh
