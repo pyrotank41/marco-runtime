@@ -104,6 +104,7 @@ export {
   fromMcpServer,
   defaultAnthropicPricing,
   type PricingFunction,
+  type Hooks,
   type Usage,
   type CostUsage,
   type TurnUsage,

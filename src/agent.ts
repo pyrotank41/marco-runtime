@@ -26,6 +26,7 @@ import {
   type Tool,
   type MarcoAgentOptions,
   type PricingFunction,
+  type Hooks,
 } from "marco-agent";
 import type {
   AgentDefinition,
@@ -121,6 +122,17 @@ export type CreateAgentOptions = {
    * Omit to disable compaction.
    */
   compaction?: CompactionOptions;
+  /**
+   * Engine hooks (`onRunStart`, `beforeModelCall`, `beforeToolCall`,
+   * `afterToolResult`, `onRunEnd`), passed straight through to MarcoAgent.
+   * Runtime installs no hooks of its own (turn context is a provider wrapper,
+   * not a hook), so yours are the only ones. MarcoAgent runs its own
+   * compaction first inside `beforeModelCall`, then calls yours with the
+   * compacted messages, so a `beforeModelCall` here sees (and may rewrite) the
+   * list the model will actually receive; a `turnContext` note is appended
+   * after your hook, at the provider. Omit for none.
+   */
+  hooks?: Hooks;
 };
 
 /** Runtime-level compaction settings (the summary model is always the turn model). */
@@ -260,6 +272,7 @@ export async function createAgent(opts: CreateAgentOptions): Promise<CreatedAgen
     },
     signal: opts.stopSignal,
     pricing: opts.pricing,
+    ...(opts.hooks ? { hooks: opts.hooks } : {}),
     ...(opts.compaction ? { compaction: { ...opts.compaction, summaryModel: model } } : {}),
   };
 
