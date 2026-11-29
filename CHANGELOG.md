@@ -1,5 +1,17 @@
 # marco-runtime
 
+## 0.4.0
+
+### Minor Changes
+
+- efccc6c: `createAgent` accepts a public, typed `hooks?: Hooks` option (`onRunStart`, `beforeModelCall`, `beforeToolCall`, `afterToolResult`, `onRunEnd`) and passes it to MarcoAgent. A `beforeModelCall` hook runs after MarcoAgent's own compaction, so it sees the compacted history the model will receive; `turnContext` is appended after it at the provider. Re-exports the `Hooks` type. Consumers no longer need to reach into the engine's private `options.hooks`.
+
+### Patch Changes
+
+- 2710820: Flag the trailing `<turn-context>` message as `volatile: true` so marco-harness providers that place prompt-cache breakpoints keep them on the last stable message instead of the per-turn note.
+
+  Requires marco-agent ^0.5.0 and marco-harness ^0.5.0 (prompt-cache breakpoints and cached-token usage); both ranges are bumped.
+
 ## 0.3.0
 
 ### Minor Changes
