@@ -90,7 +90,8 @@ describe("RuntimeContext.turnContext", () => {
     expect(calls).toHaveLength(2);
     for (const c of calls) {
       const last = c.messages[c.messages.length - 1];
-      expect(last).toEqual({ role: "user", text: `<turn-context>\n${NOTE}\n</turn-context>` });
+      // flagged volatile so provider cache breakpoints stay on the last stable message
+      expect(last).toEqual({ role: "user", text: `<turn-context>\n${NOTE}\n</turn-context>`, volatile: true });
       // exactly one copy, never in the system prompt
       expect(c.messages.filter((m) => m.role === "user" && m.text.includes(NOTE))).toHaveLength(1);
       expect(c.systemPrompt).not.toContain(NOTE);
