@@ -112,6 +112,27 @@ export type CreateAgentOptions = {
    * models, negotiated rates, etc.
    */
   pricing?: PricingFunction;
+  /**
+   * Opt-in context compaction. Forwarded to MarcoAgent with the turn's own
+   * `model` as the summary model. The context is checked before every model
+   * call, so a long tool-heavy turn is compacted mid-turn. The compacted
+   * history is `result.messages`; every message appended this turn is
+   * `result.turnMessages`; `result.compactions` describes each compaction.
+   * Omit to disable compaction.
+   */
+  compaction?: CompactionOptions;
+};
+
+/** Runtime-level compaction settings (the summary model is always the turn model). */
+export type CompactionOptions = {
+  /** The model's context window in tokens. Trigger = min(200_000, triggerFraction * window). */
+  contextWindow?: number;
+  /** Explicit trigger in input tokens; overrides the window-derived trigger. */
+  triggerAtInputTokens?: number;
+  /** Fraction of `contextWindow` that triggers compaction. Default 0.8. */
+  triggerFraction?: number;
+  /** Override the default (generic) summary prompt. */
+  summaryPrompt?: string;
 };
 
 export type ToolCallInfo =
@@ -239,6 +260,7 @@ export async function createAgent(opts: CreateAgentOptions): Promise<CreatedAgen
     },
     signal: opts.stopSignal,
     pricing: opts.pricing,
+    ...(opts.compaction ? { compaction: { ...opts.compaction, summaryModel: model } } : {}),
   };
 
   return {
