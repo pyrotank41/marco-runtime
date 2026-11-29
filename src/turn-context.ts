@@ -17,6 +17,11 @@
 //     tool_result blocks stay first, the note follows as a text block.
 //   - OpenAI-compatible (OpenAI, OpenRouter, DeepSeek, ...): a trailing
 //     `user` message after a `tool` message is valid.
+// The message is flagged `volatile: true` (marco-harness >= the prompt-caching
+// release). Providers that place prompt-cache breakpoints put them on the last
+// NON-volatile message, so the cached prefix ends right before this note and a
+// note that changes every minute can never invalidate it. Older harness
+// versions ignore the unknown field.
 // The text is wrapped in <turn-context> tags so the model can tell it is
 // host-supplied metadata rather than something the user typed.
 
@@ -42,7 +47,9 @@ export function withTurnContext(provider: ModelProvider, turnContext: string): M
   return {
     stream(messages: Messages, tools, config, options) {
       return provider.stream(
-        [...messages, { role: "user", text: note }],
+        // `volatile` is typed only in newer marco-harness releases; the cast keeps
+        // this compiling against the older one this package may still resolve.
+        [...messages, { role: "user", text: note, volatile: true } as Messages[number]],
         tools,
         config,
         options,
