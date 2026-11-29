@@ -8,7 +8,7 @@
 // We re-export marco-agent's tool helper + types so consumers don't need a
 // second package import for the common stuff.
 
-export { createAgent, type CreateAgentOptions, type CreatedAgent, type ToolCallInfo } from "./agent.js";
+export { createAgent, type CreateAgentOptions, type CreatedAgent, type ToolCallInfo, type CompactionOptions } from "./agent.js";
 
 export {
   RUNTIME_SYSTEM_PROMPT,
@@ -106,4 +106,10 @@ export {
   type PricingFunction,
   type Usage,
   type CostUsage,
+  type TurnUsage,
+  type CompactionConfig,
+  type CompactionRecord,
+  type CompactionSummaryMeta,
+  DEFAULT_SUMMARY_PROMPT,
+  isCompactionSummary,
 } from "marco-agent";
