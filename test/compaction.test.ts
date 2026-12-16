@@ -122,6 +122,27 @@ describe("createAgent compaction", () => {
     expect(r2.turnMessages.length).toBe(1 + 5 * 2 + 1);
   });
 
+  it("forwards transformKept: the live history holds the condensed kept messages, turnMessages the originals", async () => {
+    const seen: Seen[] = [];
+    const calls: number[] = [];
+    const { agent } = await make(
+      seen,
+      {
+        triggerAtInputTokens: 50_000,
+        transformKept: async (kept) => {
+          calls.push(kept.length);
+          return kept.map((m) => (m.role === "user" ? { ...m, text: "CONDENSED" } : m));
+        },
+      },
+      0,
+      () => 1_000,
+    );
+    const r = await agent.ask("hi", bigHistory());
+    expect(calls).toHaveLength(1);
+    expect(r.messages.some((m) => m.role === "user" && (m as { text: string }).text === "CONDENSED")).toBe(true);
+    expect(r.turnMessages.some((m) => m.role === "user" && (m as { text: string }).text === "CONDENSED")).toBe(false);
+  });
+
   it("exports the default summary prompt", () => {
     expect(DEFAULT_SUMMARY_PROMPT).toContain("Decisions");
   });

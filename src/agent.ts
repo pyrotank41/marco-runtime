@@ -27,6 +27,7 @@ import {
   type MarcoAgentOptions,
   type PricingFunction,
   type Hooks,
+  type Message,
 } from "marco-agent";
 import type {
   AgentDefinition,
@@ -145,6 +146,13 @@ export type CompactionOptions = {
   triggerFraction?: number;
   /** Override the default (generic) summary prompt. */
   summaryPrompt?: string;
+  /**
+   * Async hook run once per compaction on the kept messages (hoisted user message plus the
+   * verbatim tail), after the summary is written. Return a replacement list, e.g. the same tool
+   * results condensed. Same length, same role per index and the same `toolCallId`s, or the
+   * original messages are kept; a throw also keeps them. Forwarded to marco-agent.
+   */
+  transformKept?: (kept: Message[], context: { signal?: AbortSignal }) => Promise<Message[]>;
 };
 
 export type ToolCallInfo =
