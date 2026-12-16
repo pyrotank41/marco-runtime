@@ -1,5 +1,11 @@
 # marco-runtime
 
+## 0.5.0
+
+### Minor Changes
+
+- a829188: `createAgent({ compaction: { transformKept } })`: an async hook run once per compaction on the kept messages, forwarded to marco-agent. Requires marco-agent ^0.6.0.
+
 ## 0.4.0
 
 ### Minor Changes
