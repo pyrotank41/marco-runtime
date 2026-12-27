@@ -1,5 +1,11 @@
 # marco-runtime
 
+## 0.5.1
+
+### Patch Changes
+
+- Bound memory for verbose Docker sandbox commands: keep the decoded prefix, drain the rest. Report a failed Docker spawn instead of crashing, and never signal the caller's process group when a wait was already cancelled. With Docker missing, `stop()` and `destroy()` now fail visibly. Requires marco-agent ^0.6.1, which stops model streams nobody is reading.
+
 ## 0.5.0
 
 ### Minor Changes

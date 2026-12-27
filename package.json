@@ -1,6 +1,6 @@
 {
   "name": "marco-runtime",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "An opinionated agent runtime built on marco-agent. Sandboxed code execution, workspace context, skills system, conversation persistence, and a streaming HTTP handler — pluggable, product-agnostic. The third layer of the marco family: harness → agent → runtime.",
   "type": "module",
   "main": "./dist/index.js",
@@ -32,7 +32,7 @@
     "release": "npm run build && changeset publish"
   },
   "dependencies": {
-    "marco-agent": "^0.6.0",
+    "marco-agent": "^0.6.1",
     "marco-harness": "^0.5.0",
     "zod": "^3.25.76"
   },
