@@ -35,7 +35,7 @@
 // immutable UUID stored in the Workspace row — raw (un-hashed) so the name
 // reverse-maps to workspaceId by stripping the prefix. Mirrors fly.ts.
 
-import { execFile } from "node:child_process";
+import { spawn } from "node:child_process";
 import type {
   Sandbox,
   AgentImage,
@@ -108,7 +108,9 @@ export type DockerProviderConfig = {
   createArgs?: string[];
 };
 
-type DockerError = Error & { stdout?: string; stderr?: string; code?: number; signal?: string };
+// Keep the previous execFile maxBuffer safety limit independent of the
+// (usually much smaller) prefix the caller asks us to return.
+const STREAM_LIMIT = 64 * 1024 * 1024;
 
 export function createDockerSandboxProvider(
   config: DockerProviderConfig = {},
@@ -131,46 +133,55 @@ export function createDockerSandboxProvider(
   // cancelling the wait does NOT kill the in-container process.
   function docker(
     args: string[],
-    opts: { input?: Buffer; timeoutMs?: number; signal?: AbortSignal } = {},
+    opts: { maxOutputBytes?: number; timeoutMs?: number; signal?: AbortSignal } = {},
   ): Promise<{ stdout: Buffer; stderr: Buffer; code: number | null; timedOut: boolean; aborted: boolean }> {
     return new Promise((resolvePromise, reject) => {
       let timedOut = false;
       let aborted = false;
-      let settled = false;
+      let overflow = false;
       let timer: NodeJS.Timeout | undefined;
+      const child = spawn(dockerBin, args, { stdio: ["ignore", "pipe", "pipe"] });
 
-      const child = execFile(
-        dockerBin,
-        args,
-        { encoding: "buffer", maxBuffer: 64 * 1024 * 1024 },
-        (err, stdout, stderr) => {
-          if (timer) clearTimeout(timer);
-          if (opts.signal) opts.signal.removeEventListener("abort", onAbort);
-          if (settled) return;
-          settled = true;
-          const e = err as DockerError | null;
-          // Spawn failure (docker missing): no exit code, no signal, and we
-          // didn't kill it ourselves.
-          if (
-            e &&
-            (e.code === undefined || e.code === null) &&
-            !e.signal &&
-            !timedOut &&
-            !aborted
-          ) {
-            reject(e);
-            return;
+      // execInContainer historically slices decoded UTF-16 code units. Three
+      // UTF-8 bytes per unit plus one extra unit preserve that prefix and the
+      // truncation flag, even for multibyte output split across chunks.
+      const cap = opts.maxOutputBytes;
+      const keep = cap !== undefined && cap >= 0
+        ? Math.min(STREAM_LIMIT, 3 * (Math.ceil(cap) + 1))
+        : STREAM_LIMIT;
+
+      function capture(stream: NodeJS.ReadableStream): Buffer[] {
+        const chunks: Buffer[] = [];
+        let seen = 0;
+        stream.on("data", (chunk: Buffer) => {
+          // Keep draining both pipes after the prefix so a verbose command
+          // can finish and report its real exit status.
+          if (seen < keep) chunks.push(chunk.subarray(0, keep - seen));
+          seen += chunk.length;
+          if (seen > STREAM_LIMIT && !overflow) {
+            overflow = true;
+            child.stdout.destroy();
+            child.stderr.destroy();
+            child.kill("SIGTERM");
           }
-          const code = e && typeof e.code === "number" ? e.code : e ? null : 0;
-          resolvePromise({
-            stdout: stdout as unknown as Buffer,
-            stderr: stderr as unknown as Buffer,
-            code,
-            timedOut,
-            aborted,
-          });
-        },
-      );
+        });
+        return chunks;
+      }
+
+      const stdout = capture(child.stdout);
+      const stderr = capture(child.stderr);
+      child.once("error", reject);
+      child.once("close", (code) => {
+        if (timer) clearTimeout(timer);
+        opts.signal?.removeEventListener("abort", onAbort);
+        resolvePromise({
+          stdout: Buffer.concat(stdout),
+          stderr: Buffer.concat(stderr),
+          code: overflow ? null : code,
+          timedOut,
+          aborted,
+        });
+      });
 
       function onAbort(): void {
         aborted = true;
@@ -186,9 +197,6 @@ export function createDockerSandboxProvider(
       if (opts.signal) {
         if (opts.signal.aborted) onAbort();
         else opts.signal.addEventListener("abort", onAbort, { once: true });
-      }
-      if (opts.input) {
-        child.stdin?.end(opts.input);
       }
     });
   }
@@ -304,12 +312,13 @@ export function createDockerSandboxProvider(
     }
     args.push(containerId, "sh", "-c", wrapped);
 
+    const cap = opts.maxOutputBytes ?? DEFAULT_MAX_OUTPUT_BYTES;
     let res: { stdout: Buffer; stderr: Buffer; code: number | null; timedOut: boolean; aborted: boolean };
     try {
-      res = await docker(args, { timeoutMs, signal: opts.signal });
+      res = await docker(args, { timeoutMs, signal: opts.signal, maxOutputBytes: cap });
     } catch (err) {
       // Only reaches here on a spawn failure (docker binary missing).
-      const e = err as DockerError;
+      const e = err as Error;
       return {
         ok: false,
         exitCode: null,
@@ -344,7 +353,6 @@ export function createDockerSandboxProvider(
 
     const stdoutFull = res.stdout.toString("utf8");
     const stderrFull = res.stderr.toString("utf8");
-    const cap = opts.maxOutputBytes ?? DEFAULT_MAX_OUTPUT_BYTES;
     const truncated = stdoutFull.length > cap || stderrFull.length > cap;
     return {
       ok: res.code === 0,
