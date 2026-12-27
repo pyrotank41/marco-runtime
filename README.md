@@ -181,6 +181,25 @@ appears in the messages `ask()`/`stream()` return, so it is never persisted or
 replayed. It works the same for Anthropic and OpenAI-compatible providers
 (OpenAI, OpenRouter, DeepSeek). Unset or empty means requests are unchanged.
 
+### Docker output memory
+
+The Docker provider drains stdout and stderr with [Node child process
+streams](https://nodejs.org/api/child_process.html#child_processspawncommand-args-options).
+Lowering [execFile’s maxBuffer](https://github.com/nodejs/node/blob/v22.x/lib/child_process.js#L434-L487)
+would kill verbose commands before they could finish. Instead, each pipe
+retains enough UTF-8 bytes for the existing decoded string limit plus a
+truncation check. The default limit is 65,536 UTF-16 code units per stream,
+despite the historical option name `maxOutputBytes`. The separate 64 MiB
+per-stream safety cutoff still terminates the Docker client. Output still
+travels from Docker to Node, so prefer filtering logs inside the sandbox.
+
+On local Docker 28.5.1 with Debian bookworm-slim and Node 22.22.2, running
+`head -c 33554432 /dev/zero; head -c 33554432 /dev/zero >&2` with default
+limits reduced median peak Node RSS from 235.6 to 76.2 MiB. Each revision
+ran in three fresh Node processes against the same running container, using
+`process.resourceUsage().maxRSS`. This stress test measures the client
+process only. Short outputs and other sandbox providers may see no change.
+
 ## Develop
 
 ```sh

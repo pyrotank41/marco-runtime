@@ -219,6 +219,24 @@ describe.skipIf(!DOCKER_OK)("createDockerSandboxProvider (real Docker)", () => {
       expect(r.truncated).toBe(true);
     });
 
+    it("drains both pipes past the retained prefix and preserves the exit status", async () => {
+      const r = await provider.exec(h,
+        "printf '記録🙂'; head -c 1048576 /dev/zero; " +
+        "printf '警告🙂' >&2; head -c 1048576 /dev/zero >&2; exit 7",
+        { maxOutputBytes: 4 },
+      );
+      expect(r).toMatchObject({
+        ok: false, exitCode: 7, stdout: "記録🙂", stderr: "警告🙂", truncated: true,
+      });
+    });
+
+    it("flags only output beyond the cap, including a zero cap", async () => {
+      const exact = await provider.exec(h, "printf '記録'", { maxOutputBytes: 2 });
+      expect(exact).toMatchObject({ ok: true, stdout: "記録", truncated: false });
+      const zero = await provider.exec(h, "echo warning >&2", { maxOutputBytes: 0 });
+      expect(zero).toMatchObject({ ok: true, stdout: "", stderr: "", truncated: true });
+    });
+
     it("cancels the wait when the AbortSignal fires", async () => {
       const ac = new AbortController();
       const p = provider.exec(h, "sleep 10", { signal: ac.signal, timeoutMs: 30_000 });
