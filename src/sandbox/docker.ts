@@ -140,7 +140,19 @@ export function createDockerSandboxProvider(
       let aborted = false;
       let overflow = false;
       let timer: NodeJS.Timeout | undefined;
+      // Never spawn for a wait that is already cancelled. Killing a child whose
+      // spawn just failed signals pid 0, which is this whole process group.
+      if (opts.signal?.aborted) {
+        resolvePromise({ stdout: Buffer.alloc(0), stderr: Buffer.alloc(0), code: null, timedOut, aborted: true });
+        return;
+      }
       const child = spawn(dockerBin, args, { stdio: ["ignore", "pipe", "pipe"] });
+      // Listen first. Out of file descriptors, Node returns a child without
+      // pipes, emits only `error`, and never emits `close`.
+      child.once("error", (error) => {
+        cleanup();
+        reject(error);
+      });
 
       // execInContainer historically slices decoded UTF-16 code units. Three
       // UTF-8 bytes per unit plus one extra unit preserve that prefix and the
@@ -150,10 +162,10 @@ export function createDockerSandboxProvider(
         ? Math.min(STREAM_LIMIT, 3 * (Math.ceil(cap) + 1))
         : STREAM_LIMIT;
 
-      function capture(stream: NodeJS.ReadableStream): Buffer[] {
+      function capture(stream: NodeJS.ReadableStream | undefined): Buffer[] {
         const chunks: Buffer[] = [];
         let seen = 0;
-        stream.on("data", (chunk: Buffer) => {
+        stream?.on("data", (chunk: Buffer) => {
           // Keep draining both pipes after the prefix so a verbose command
           // can finish and report its real exit status.
           if (seen < keep) chunks.push(chunk.subarray(0, keep - seen));
@@ -170,10 +182,8 @@ export function createDockerSandboxProvider(
 
       const stdout = capture(child.stdout);
       const stderr = capture(child.stderr);
-      child.once("error", reject);
       child.once("close", (code) => {
-        if (timer) clearTimeout(timer);
-        opts.signal?.removeEventListener("abort", onAbort);
+        cleanup();
         resolvePromise({
           stdout: Buffer.concat(stdout),
           stderr: Buffer.concat(stderr),
@@ -188,16 +198,18 @@ export function createDockerSandboxProvider(
         child.kill("SIGTERM");
       }
 
+      function cleanup(): void {
+        if (timer) clearTimeout(timer);
+        opts.signal?.removeEventListener("abort", onAbort);
+      }
+
       if (opts.timeoutMs && opts.timeoutMs > 0) {
         timer = setTimeout(() => {
           timedOut = true;
           child.kill("SIGTERM");
         }, opts.timeoutMs);
       }
-      if (opts.signal) {
-        if (opts.signal.aborted) onAbort();
-        else opts.signal.addEventListener("abort", onAbort, { once: true });
-      }
+      opts.signal?.addEventListener("abort", onAbort, { once: true });
     });
   }
 
