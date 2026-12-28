@@ -1,5 +1,11 @@
 # marco-runtime
 
+## 0.6.0
+
+### Minor Changes
+
+- `createAgent` accepts `maxIterations`, forwarded to MarcoAgent. Before this the engine's default of 25 model calls always applied, so a larger `budget.maxModelCallsPerTurn` was never reached and the run stopped without a `budget_exceeded` event. The default is unchanged.
+
 ## 0.5.1
 
 ### Patch Changes

@@ -80,6 +80,14 @@ export type CreateAgentOptions = {
   /** Optional max tokens override. */
   maxTokens?: number;
   /**
+   * Hard stop on model calls in one run, forwarded to MarcoAgent. The engine
+   * defaults to 25 when omitted, and stops there without a `budget_exceeded`
+   * event. To let `agent.budget.maxModelCallsPerTurn` decide instead, pass at
+   * least that number plus 2: the budget trips on the call after its limit and
+   * is acted on before the one after that.
+   */
+  maxIterations?: number;
+  /**
    * Hook called when a subagent finishes running, before its result
    * returns to the parent. Lets the consumer persist the subagent's
    * transcript as its own conversation row (with parent_conversation_id
@@ -270,6 +278,7 @@ export async function createAgent(opts: CreateAgentOptions): Promise<CreatedAgen
     provider: context.turnContext ? withTurnContext(modelProvider, context.turnContext) : modelProvider,
     model,
     maxTokens: maxTokens ?? 4096,
+    ...(opts.maxIterations !== undefined ? { maxIterations: opts.maxIterations } : {}),
     systemPrompt,
     tools,
     budget: {
